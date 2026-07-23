@@ -1,0 +1,11 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ikvm-session-basic-auth
+  namespace: ops-supermicro-ikvm
+  labels:
+    app.kubernetes.io/name: ikvm-session-basic-auth
+    app.kubernetes.io/part-of: ops-supermicro-ikvm
+spec:
+  basicAuth:
+    secret: ikvm-session-basic-auth

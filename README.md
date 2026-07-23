@@ -20,6 +20,7 @@ ghcr.io/mistercalvin/supermicro-java-ikvm:latest
 
 - `panel.py`: Kubernetes-backed management panel.
 - `deploy/ikvm-panel.yaml`: namespace, RBAC, panel Deployment, Service and Ingress.
+- `deploy/ikvm-session-auth-middleware.yaml`: Traefik Middleware for protecting per-target session hostnames. The referenced Secret is intentionally not included.
 - `deploy/supermicro-java-ikvm-placeholder.yaml`: non-running placeholder manifest for the base iKVM container.
 - `docs/deployment-report-20260723.md`: non-secret deployment and operations notes.
 
@@ -53,7 +54,7 @@ kubectl -n ops-supermicro-ikvm create configmap ikvm-panel-app \
   --dry-run=client -o yaml | kubectl apply -f -
 
 kubectl apply -f deploy/ikvm-panel.yaml
+kubectl apply -f deploy/ikvm-session-auth-middleware.yaml
 ```
 
 Required runtime secrets such as `ikvm-panel-auth`, `ikvm-session-basic-auth`, and BMC target credentials must be created through a secure operator path.
-
