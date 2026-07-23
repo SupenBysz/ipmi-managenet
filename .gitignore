@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+.env.*
+*.secret
+*secret*.env
+*token*
+*private*
+cf-backup-*.json
+

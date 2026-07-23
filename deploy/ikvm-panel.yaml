@@ -1,0 +1,201 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ops-supermicro-ikvm
+  labels:
+    app.kubernetes.io/part-of: ops-tools
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ikvm-panel
+  namespace: ops-supermicro-ikvm
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ikvm-panel
+  namespace: ops-supermicro-ikvm
+rules:
+  - apiGroups: [""]
+    resources: ["secrets", "services", "persistentvolumeclaims", "pods"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ikvm-panel
+  namespace: ops-supermicro-ikvm
+subjects:
+  - kind: ServiceAccount
+    name: ikvm-panel
+    namespace: ops-supermicro-ikvm
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ikvm-panel
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ikvm-panel
+  namespace: ops-supermicro-ikvm
+  labels:
+    app.kubernetes.io/name: ikvm-panel
+    app.kubernetes.io/part-of: ops-supermicro-ikvm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ikvm-panel
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ikvm-panel
+        app.kubernetes.io/part-of: ops-supermicro-ikvm
+    spec:
+      serviceAccountName: ikvm-panel
+      nodeSelector:
+        kubernetes.io/hostname: k3s-worker-01
+      containers:
+        - name: panel
+          image: docker.io/library/python:3.12-alpine
+          imagePullPolicy: IfNotPresent
+          command:
+            - python3
+            - /app/panel.py
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: PANEL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: ikvm-panel-auth
+                  key: PANEL_USERNAME
+            - name: PANEL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ikvm-panel-auth
+                  key: PANEL_PASSWORD
+            - name: TARGET_SECRET
+              value: ikvm-targets
+            - name: RUNTIME_CONFIG
+              value: supermicro-java-ikvm-config
+            - name: SESSION_DOMAIN
+              value: impi.jditco.ltd
+            - name: SESSION_HOST_TEMPLATE
+              value: ikvm-{id}.jditco.ltd
+            - name: SESSION_IMAGE
+              value: ghcr.io/mistercalvin/supermicro-java-ikvm:latest
+            - name: SESSION_NODE
+              value: k3s-worker-01
+            - name: INGRESS_CLASS
+              value: traefik
+            - name: DEFAULT_WIDTH
+              value: "1280"
+            - name: DEFAULT_HEIGHT
+              value: "800"
+            - name: IMAGE_LIBRARY_HOST_PATH
+              value: /srv/k3s-data/ikvm/images
+            - name: IMAGE_LIBRARY_PANEL_PATH
+              value: /image-library
+            - name: DOWNLOADER_IMAGE
+              value: docker.io/library/python:3.12-alpine
+            - name: DOWNLOAD_MAX_THREADS
+              value: "8"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+            - name: image-library
+              mountPath: /image-library
+              readOnly: true
+      volumes:
+        - name: app
+          configMap:
+            name: ikvm-panel-app
+            defaultMode: 0555
+        - name: image-library
+          hostPath:
+            path: /srv/k3s-data/ikvm/images
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ikvm-panel
+  namespace: ops-supermicro-ikvm
+  labels:
+    app.kubernetes.io/name: ikvm-panel
+    app.kubernetes.io/part-of: ops-supermicro-ikvm
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ikvm-panel
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ikvm-panel
+  namespace: ops-supermicro-ikvm
+  labels:
+    app.kubernetes.io/name: ikvm-panel
+    app.kubernetes.io/part-of: ops-supermicro-ikvm
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: impi.jditco.ltd
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ikvm-panel
+                port:
+                  number: 80
